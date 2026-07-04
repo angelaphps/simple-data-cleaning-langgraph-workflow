@@ -65,12 +65,22 @@ def summarize_data(state: DataState) -> DataState:
 
 def reasoning_node(state: DataState) -> DataState:
     """Use LLM to decide whether to clean missing values or remove outliers."""
+    # prompt = (
+    #     "You are a data science assistant. "
+    #     "Given this dataset summary, decide which single action is most appropriate: "
+    #     "'clean_missing', 'remove_outliers', or 'both'.\n\n"
+    #     f"{state['summary']}\n\n"
+    #     "Respond only with one of: clean_missing, remove_outliers, both."
+    # )
     prompt = (
         "You are a data science assistant. "
-        "Given this dataset summary, decide which single action is most appropriate: "
-        "'clean_missing', 'remove_outliers', or 'both'.\n\n"
+        "Given this dataset summary, choose the most appropriate action.\n\n"
         f"{state['summary']}\n\n"
-        "Respond only with one of: clean_missing, remove_outliers, both."
+        "Decision rules:\n"
+        "- If there are missing values AND potential outliers → respond: both\n"
+        "- If only missing values → respond: clean_missing\n"
+        "- If only outliers → respond: remove_outliers\n\n"
+        "Respond with exactly one word: clean_missing, remove_outliers, or both."
     )
     decision = llm.invoke(prompt).content.strip().lower()
     if decision not in ["clean_missing", "remove_outliers", "both"]:
@@ -85,8 +95,8 @@ def handle_missing_values(state: DataState) -> DataState:
     for col in df.select_dtypes(include="number").columns:
         df[col] = df[col].fillna(df[col].mean())
     state["df"] = df
+    print("Missing values cleaned.")
     return state
-
 
 def remove_outliers(state: DataState) -> DataState:
     """Remove outliers using IQR method."""
@@ -102,8 +112,15 @@ def remove_outliers(state: DataState) -> DataState:
         df = df[(df[col] >= lower_bound) & (df[col] <= upper_bound)]
     
     state["df"] = df
+    print("Outliers removed.")
     return state
 
+def perform_both(state: DataState) -> DataState:
+    """Perform both missing values and outliers cleaning."""
+    state = handle_missing_values(state)
+    state = remove_outliers(state)
+    print("Both missing values and outliers cleaning performed.")
+    return state
 
 def describe_data(state: DataState) -> DataState:
     """Describe numeric columns after any cleaning."""
@@ -125,6 +142,7 @@ def route_action(state: DataState) -> str:
     mapping = {
         "clean_missing": "handle_missing_values",
         "remove_outliers": "remove_outliers",
+        "both": "perform_both",
         "none": "describe_data",
     }
     return mapping.get(state["action"], "describe_data")
@@ -141,6 +159,7 @@ workflow.add_node("summarize_data", summarize_data)
 workflow.add_node("reasoning_node", reasoning_node)
 workflow.add_node("handle_missing_values", handle_missing_values)
 workflow.add_node("remove_outliers", remove_outliers)
+workflow.add_node("perform_both", perform_both)
 workflow.add_node("describe_data", describe_data)
 workflow.add_node("output_results", output_results)
 
@@ -150,10 +169,12 @@ workflow.add_edge("summarize_data", "reasoning_node")
 workflow.add_conditional_edges("reasoning_node", route_action, {
     "handle_missing_values": "handle_missing_values",
     "remove_outliers": "remove_outliers",
+    "perform_both": "perform_both",
     "describe_data": "describe_data",
 })
 workflow.add_edge("handle_missing_values", "describe_data")
 workflow.add_edge("remove_outliers", "describe_data")
+workflow.add_edge("perform_both", "describe_data") 
 workflow.add_edge("describe_data", "output_results")
 workflow.add_edge("output_results", END)
 
@@ -184,7 +205,7 @@ if __name__ == "__main__":
     save_graph_visualization()
     
     # Run the workflow
-    csv_path = str(PROJECT_ROOT / "data" / "missing.csv")
+    csv_path = str(PROJECT_ROOT / "data" / "missing_and_outliers.csv")
     init_state: DataState = {
         "csv_path": csv_path,
         "df": None,
