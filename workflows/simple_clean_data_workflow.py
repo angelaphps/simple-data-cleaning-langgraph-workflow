@@ -116,9 +116,9 @@ def remove_outliers(state: DataState) -> DataState:
     return state
 
 def perform_both(state: DataState) -> DataState:
-    """Perform both missing values and outliers cleaning."""
-    state = handle_missing_values(state)
+    """Perform both outliers cleaning and missing values"""
     state = remove_outliers(state)
+    state = handle_missing_values(state)
     print("Both missing values and outliers cleaning performed.")
     return state
 
